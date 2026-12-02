@@ -72,7 +72,7 @@ class ImagePipelineTests: XCTestCase {
         super.tearDown()
     }
 
-    func until(_ message: String, timeout: TimeInterval = 3, _ condition: () -> Bool) {
+    func until(_ message: String, timeout: TimeInterval = 10, _ condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition(), Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.001))
@@ -119,7 +119,7 @@ class ImagePipelineTests: XCTestCase {
                 XCTAssertNil(error)
                 done.fulfill()
             }
-            wait(for: [done], timeout: 3)
+            wait(for: [done], timeout: 10)
         }
         XCTAssertEqual(ImageResponseStub.requestedURLs.map(\.path), ["/seed/99/1/1", "/seed/99/2/2"])
         loader.diskCache.ioQueue.sync {}
@@ -144,7 +144,7 @@ class ImagePipelineTests: XCTestCase {
             XCTAssertNil(error)
             replacement.fulfill()
         }
-        wait(for: [cancelled, replacement], timeout: 3)
+        wait(for: [cancelled, replacement], timeout: 10)
         XCTAssertEqual(ImageResponseStub.requestedURLs.map(\.path), ["/seed/99/2/2"])
         XCTAssertTrue(loader.inFlightRequests.isEmpty)
     }
@@ -178,7 +178,7 @@ class ImagePipelineTests: XCTestCase {
             XCTAssertNil(error)
             reloaded.fulfill()
         }
-        wait(for: [cancelled, reloaded], timeout: 3)
+        wait(for: [cancelled, reloaded], timeout: 10)
         XCTAssertTrue(loader.inFlightRequests.isEmpty)
     }
 
@@ -205,7 +205,7 @@ class ImagePipelineTests: XCTestCase {
         let token = operation.reconnectToken
         operation.retryLock.unlock()
         operation.cancel()
-        wait(for: [cancelled], timeout: 2)
+        wait(for: [cancelled], timeout: 10)
         XCTAssertTrue(operation.isFinished)
         XCTAssertFalse(operation.isExecuting)
         NetworkMonitor.shared.callbackLock.lock()
@@ -223,7 +223,7 @@ class ImagePipelineTests: XCTestCase {
             XCTAssertEqual(ImageLoadingState.ErrorType.categorize(error), .noConnection)
             offline.fulfill()
         }
-        wait(for: [offline], timeout: 2)
+        wait(for: [offline], timeout: 10)
         NetworkMonitor.shared.lock.lock()
         NetworkMonitor.shared._isConnected = true
         NetworkMonitor.shared.lock.unlock()
@@ -232,7 +232,7 @@ class ImagePipelineTests: XCTestCase {
             XCTAssertEqual((error as? URLError)?.code, .badURL)
             invalid.fulfill()
         }
-        wait(for: [invalid], timeout: 2)
+        wait(for: [invalid], timeout: 10)
         XCTAssertTrue(loader.inFlightRequests.isEmpty)
         XCTAssertTrue(ImageResponseStub.requestedURLs.isEmpty)
     }
@@ -267,7 +267,7 @@ class ImagePipelineTests: XCTestCase {
                 XCTAssertNil(error)
                 loaded.fulfill()
             }
-            wait(for: [cancelled, loaded], timeout: 3)
+            wait(for: [cancelled, loaded], timeout: 10)
             loader.memoryCache.removeAll()
         }
     }

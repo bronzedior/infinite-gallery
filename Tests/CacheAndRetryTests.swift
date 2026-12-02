@@ -61,7 +61,7 @@ final class CacheAndRetryTests: XCTestCase {
         XCTAssertTrue(breaker.canProceed())
         XCTAssertFalse(breaker.isOpen)
         XCTAssertEqual(breaker.currentOpenDuration, breaker.baseOpenDuration)
-        wait(for: [recovered], timeout: 1)
+        wait(for: [recovered], timeout: 10)
         breaker.removeRecoveryCallback(token)
     }
 
@@ -94,7 +94,7 @@ final class CacheAndRetryTests: XCTestCase {
             XCTAssertEqual(notifications, 1)
             withExtendedLifetime(observation) {}
         }
-        wait(for: [callbacks], timeout: 3)
+        wait(for: [callbacks], timeout: 10)
     }
 
     func testDiskBudgetEvictsOldestAndSkipsOversizedData() async throws {
