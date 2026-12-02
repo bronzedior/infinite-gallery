@@ -36,7 +36,7 @@ class DiskImageCache {
         let url = fileURL(for: key)
         let effectiveMaxAge = maxAge ?? defaultMaxAge
         ioQueue.async {
-            guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            guard let data = try? Data(contentsOf: url), let image = UIImage(data: data).map({ $0.preparingForDisplay() ?? $0 }) else {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }

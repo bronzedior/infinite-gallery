@@ -96,7 +96,7 @@ class ImageFetchOperation: Operation, @unchecked Sendable {
             guard !self.isCancelled else { self.finish(); return }
             
             let validStatus = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
-            let image = error == nil && validStatus ? data.flatMap { UIImage(data: $0) } : nil
+            let image = error == nil && validStatus ? data.flatMap { UIImage(data: $0) }.map { $0.preparingForDisplay() ?? $0 } : nil
             let resultError = error ?? (validStatus ? ImageLoadingState.ErrorType.decodeFailed : .serverError)
             
             self.recordCircuitBreakerOutcome(image: image, response: response, error: error)
@@ -219,7 +219,7 @@ class ImageFetchOperation: Operation, @unchecked Sendable {
             NetworkMonitor.shared.removeStatusChangeCallback(token)
         }
         notifyCompletions(image: nil, error: URLError(.cancelled))
-        finish()
+        if isExecuting { finish() }
     }
     
     func scheduleRetryOnReconnect(workItem: DispatchWorkItem, fallbackDelay: TimeInterval) {

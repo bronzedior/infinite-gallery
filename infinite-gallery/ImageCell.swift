@@ -81,13 +81,8 @@ class ImageCell: UICollectionViewCell {
             activityIndicator.startAnimating()
             
         case .success:
-            if let image {
-                imageView.image = image
-            } else {
-                imageView.image = UIImage(systemName: "photo.fill")?
-                    .withTintColor(.systemGray3, renderingMode: .alwaysOriginal)
-            }
-            activityIndicator.stopAnimating()
+            imageView.image = image
+            if image == nil { activityIndicator.startAnimating() } else { activityIndicator.stopAnimating() }
             
         case .error(let type, _):
             let displayMessage = type.message

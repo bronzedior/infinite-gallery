@@ -49,6 +49,8 @@ class ViewController: UIViewController {
         layout.scrollDirection = .vertical
         layout.minimumLineSpacing = 12
         layout.minimumInteritemSpacing = 0
+        layout.sectionInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        layout.sectionInsetReference = .fromSafeArea
         layout.itemSize = CGSize(width: 1, height: 1)
         
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
@@ -69,14 +71,13 @@ class ViewController: UIViewController {
         subscribeToNetworkReconnect()
         subscribeToCircuitBreakerRecovery()
         subscribeToBackgroundRevalidation()
-        //        loadInitialImages()
     }
     
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         
         let size = view.bounds.size
-        let padding: CGFloat = 32
+        let padding: CGFloat = 32 + view.safeAreaInsets.left + view.safeAreaInsets.right
         let newItemSize = CGSize(width: max(1, size.width - padding), height: max(1, size.height - 200))
         
         if newItemSize != currentScreenSize {
@@ -85,16 +86,31 @@ class ViewController: UIViewController {
                 layout.itemSize = newItemSize
                 layout.invalidateLayout()
             }
-            
+            let scale = traitCollection.displayScale
+            let bytesPerImage = Int(ceil(newItemSize.width * scale) * ceil(newItemSize.height * scale) * 4)
+            imageLoader.memoryCache.cache.totalCostLimit = max(50 * 1024 * 1024, bytesPerImage * (2 * visibleCacheRange + 2))
+
             if !didLoadInitialImages, newItemSize.width > 0, newItemSize.height > 0 {
                 didLoadInitialImages = true
                 loadInitialImages()
             } else if didLoadInitialImages {
                 imageLoader.cancelAllFetches()
+                imageLoader.memoryCache.removeAll()
                 for index in imageIdentifiers.indices { imageIdentifiers[index].state = .idle }
+                lastLoadedRange = nil
                 collectionView.reloadData()
                 updateImageCache()
             }
+        }
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        let anchor = visibleItems()?.lowerBound
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self, let anchor, anchor < self.imageIdentifiers.count else { return }
+            self.collectionView.scrollToItem(at: IndexPath(item: anchor, section: 0), at: .top, animated: false)
+            self.updateImageCache()
         }
     }
     
@@ -107,13 +123,18 @@ class ViewController: UIViewController {
             $0.translatesAutoresizingMaskIntoConstraints = false
         }
         
+        let titleOnSafeArea = titleLabel.topAnchor.constraint(equalTo: headerView.safeAreaLayoutGuide.topAnchor)
+        titleOnSafeArea.priority = .defaultHigh
+
         NSLayoutConstraint.activate([
+            titleOnSafeArea,
+            titleLabel.topAnchor.constraint(greaterThanOrEqualTo: headerView.safeAreaLayoutGuide.topAnchor),
+            titleLabel.topAnchor.constraint(greaterThanOrEqualTo: headerView.topAnchor, constant: 16),
             headerView.topAnchor.constraint(equalTo: view.topAnchor),
             headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             headerView.bottomAnchor.constraint(equalTo: dividerLine.topAnchor),
             
-            titleLabel.topAnchor.constraint(equalTo: headerView.safeAreaLayoutGuide.topAnchor),
             titleLabel.centerXAnchor.constraint(equalTo: headerView.centerXAnchor),
             titleLabel.bottomAnchor.constraint(equalTo: headerView.bottomAnchor, constant: -16),
             
@@ -134,10 +155,10 @@ class ViewController: UIViewController {
         view.addSubview(collectionView)
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            collectionView.topAnchor.constraint(equalTo: dividerLine.bottomAnchor, constant: 16),
-            collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            collectionView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            collectionView.topAnchor.constraint(equalTo: dividerLine.bottomAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
     }
     
@@ -198,52 +219,53 @@ class ViewController: UIViewController {
     func loadMoreImages() {
         guard !isLoadingMore else { return }
         isLoadingMore = true
-        
-        let currentCount = imageIdentifiers.count
-        let newCount = currentCount + 5
-        
-        var indexPaths: [IndexPath] = []
-        for i in currentCount..<newCount {
-            indexPaths.append(IndexPath(item: i, section: 0))
-        }
-        
-        collectionView.performBatchUpdates({
-            self.imageIdentifiers.append(contentsOf: (0..<5).map { _ in ImageIdentifier(id: Int.random(in: 1...1_000_000), state: .idle) })
-            self.collectionView.insertItems(at: indexPaths)
-        }) { _ in
-            self.persistSession()
-            for i in currentCount..<newCount {
-                self.fetchImage(at: i)
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let indexPaths = (self.imageIdentifiers.count..<self.imageIdentifiers.count + 5).map { IndexPath(item: $0, section: 0) }
+            self.collectionView.performBatchUpdates({
+                self.imageIdentifiers.append(contentsOf: (0..<5).map { _ in ImageIdentifier(id: Int.random(in: 1...1_000_000), state: .idle) })
+                self.collectionView.insertItems(at: indexPaths)
+            }) { _ in
+                self.persistSession()
+                self.updateImageCache()
+                self.isLoadingMore = false
             }
-            self.isLoadingMore = false
         }
     }
     
+    func visibleItems() -> ClosedRange<Int>? {
+        let items = collectionView.collectionViewLayout.layoutAttributesForElements(in: collectionView.bounds)?
+            .map(\.indexPath.item).filter { $0 < imageIdentifiers.count } ?? []
+        guard let first = items.min(), let last = items.max() else { return nil }
+        return first...last
+    }
+
+    func loadRange(around visible: ClosedRange<Int>) -> ClosedRange<Int> {
+        max(0, visible.lowerBound - visibleCacheRange)...min(imageIdentifiers.count - 1, visible.upperBound + visibleCacheRange)
+    }
+
     func updateImageCache() {
-        let visibleIndices = collectionView.indexPathsForVisibleItems.map { $0.item }
-        guard !visibleIndices.isEmpty else { return }
-        
-        let minVisible = visibleIndices.min()!
-        let maxVisible = visibleIndices.max()!
-        
-        let shouldLoadRange = (max(0, minVisible - visibleCacheRange)...min(imageIdentifiers.count - 1, maxVisible + visibleCacheRange))
-        
-        for i in shouldLoadRange {
-            if case .idle = imageIdentifiers[i].state {
+        guard let visible = visibleItems() else { return }
+        let shouldLoadRange = loadRange(around: visible)
+
+        let center = (visible.lowerBound + visible.upperBound) / 2
+        for i in shouldLoadRange.sorted(by: { abs($0 - center) < abs($1 - center) }) {
+            switch imageIdentifiers[i].state {
+            case .idle:
                 fetchImage(at: i)
+            case .success where imageLoader.memoryCache.get(for: imageKey(for: i)) == nil:
+                fetchImage(at: i)
+            default:
+                break
             }
         }
-        
+
         if let lastRange = lastLoadedRange {
-            let toUnload = lastRange.filter { !shouldLoadRange.contains($0) }
-            for i in toUnload {
+            for i in lastRange where !shouldLoadRange.contains(i) && i < imageIdentifiers.count {
+                imageLoader.cancelFetch(at: i)
                 imageLoader.memoryCache.remove(for: imageKey(for: i))
-                // TODO: Further Investigation
-                // Setiap user scroll up akan re-fetch data
-                // Pertimbangan memory/cpu usage nya seperti apa
-                if case .success = imageIdentifiers[i].state {
-                    imageIdentifiers[i].state = .idle
-                }
+                imageIdentifiers[i].state = .idle
             }
         }
         
@@ -265,15 +287,6 @@ class ViewController: UIViewController {
         if let token = circuitRecoveryToken {
             CircuitBreaker.shared.removeRecoveryCallback(token)
         }
-    }
-    
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        // TODO: Further Investigation
-        // Setiap user scroll ke image ke-N dan keluar dari app
-        // Ketika membuka app kembali dan scroll up
-        // Image tidak berhasil ke fetch / re-fetch
-        // ImageCache.shared.removeAll()
     }
     
     func subscribeToNetworkReconnect() {
@@ -298,13 +311,8 @@ class ViewController: UIViewController {
     }
     
     func retryFailedImages() {
-        let visibleIndices = collectionView.indexPathsForVisibleItems.map { $0.item }
-        guard !visibleIndices.isEmpty else { return }
-        let minVisible = visibleIndices.min()!
-        let maxVisible = visibleIndices.max()!
-        let range = max(0, minVisible - visibleCacheRange)...min(imageIdentifiers.count - 1, maxVisible + visibleCacheRange)
-        
-        for index in range where index < imageIdentifiers.count {
+        guard let visible = visibleItems() else { return }
+        for index in loadRange(around: visible) {
             if case .error = imageIdentifiers[index].state {
                 imageIdentifiers[index].state = .idle
                 fetchImage(at: index)

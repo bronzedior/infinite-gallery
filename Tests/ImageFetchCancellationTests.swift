@@ -6,7 +6,7 @@ final class ImageResponseStub: URLProtocol {
     static let lock = NSLock()
     static var response: (status: Int, data: Data, error: Error?) = (200, imageData, nil)
     static var requests: [URL] = []
-    static let imageData = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")!
+    static let imageData = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNg+A8AAQIBAEK+vGgAAAAASUVORK5CYII=")!
 
     static func reset(status: Int = 200, data: Data = imageData, error: Error? = nil) {
         lock.lock()
@@ -272,6 +272,37 @@ class ImagePipelineTests: XCTestCase {
         }
     }
 
+    func testRangeReloadsEvictedImagesAndCancelsRowsLeftBehind() {
+        let controller = TestViewController(imageLoader: loader)
+        controller.view.frame = CGRect(x: 0, y: 0, width: 400, height: 900)
+        controller.view.layoutIfNeeded()
+        controller.imageIdentifiers = (0..<30).map { ImageIdentifier(id: 1000 + $0, state: .success(imageID: 1000 + $0)) }
+        controller.collectionView.reloadData()
+        controller.collectionView.layoutIfNeeded()
+
+        let cell = ImageCell(frame: .zero)
+        cell.updateState(.success(imageID: 1000), image: nil)
+        XCTAssertNil(cell.imageView.image, "an evicted image must not render a placeholder as if it were the photo")
+        XCTAssertTrue(cell.activityIndicator.isAnimating)
+
+        controller.updateImageCache()
+        let range = controller.lastLoadedRange!
+        XCTAssertEqual(range.lowerBound, 0)
+        until("In-range rows reloaded") {
+            range.allSatisfy { controller.imageLoader.memoryCache.get(for: controller.imageKey(for: $0)) != nil }
+        }
+
+        controller.imageLoader.memoryCache.removeAll()
+        controller.updateImageCache()
+        let layout = controller.collectionView.collectionViewLayout as! UICollectionViewFlowLayout
+        controller.collectionView.contentOffset.y = 20 * (layout.itemSize.height + layout.minimumLineSpacing)
+        loader.inFlightLock.lock()
+        let inFlight = Set(loader.inFlightRequests.values.flatMap { $0.callbacks.map(\.index) })
+        loader.inFlightLock.unlock()
+        XCTAssertTrue(inFlight.isDisjoint(with: range), "rows scrolled past still in flight: \(inFlight.intersection(range))")
+        XCTAssertTrue(range.allSatisfy { if case .idle = controller.imageIdentifiers[$0].state { return true }; return false })
+    }
+
     func testViewControllerRequestsRetinaPixelsAndReloadsAfterRotation() {
         let controller = TestViewController(imageLoader: loader)
         controller.loadViewIfNeeded()
@@ -288,7 +319,6 @@ class ImagePipelineTests: XCTestCase {
         controller.didLoadInitialImages = true
         controller.view.frame = CGRect(x: 0, y: 0, width: 600, height: 400)
         controller.viewDidLayoutSubviews()
-        // Layout may have no visible cells in a test window; request the newly sized cell explicitly.
         controller.fetchImage(at: 0)
         until("Landscape image loaded") {
             if case .success = controller.imageIdentifiers[0].state { return true }
