@@ -19,7 +19,7 @@ class ImageCell: UICollectionViewCell {
     
     let activityIndicator: UIActivityIndicatorView = {
         let view = UIActivityIndicatorView(style: .medium)
-        view.color = .label
+        view.color = .gold
         view.hidesWhenStopped = true
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
@@ -27,7 +27,7 @@ class ImageCell: UICollectionViewCell {
     
     let errorLabel: UILabel = {
         let label = UILabel()
-        label.textColor = .systemRed
+        label.textColor = .rust
         label.font = .systemFont(ofSize: 14, weight: .medium)
         label.textAlignment = .center
         label.numberOfLines = 2
@@ -45,8 +45,10 @@ class ImageCell: UICollectionViewCell {
     }
     
     func setupCell() {
-        contentView.backgroundColor = .systemGray6
+        contentView.backgroundColor = .parchmentDark
         contentView.layer.cornerRadius = 12
+        contentView.layer.borderWidth = 2
+        contentView.layer.borderColor = UIColor.wood.cgColor
         contentView.clipsToBounds = true
         
         contentView.addSubview(imageView)

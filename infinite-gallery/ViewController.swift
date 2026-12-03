@@ -11,21 +11,24 @@ class ViewController: UIViewController {
     
     let headerView: UIView = {
         let view = UIView()
-        view.backgroundColor = .systemRed
+        view.backgroundColor = .wood
         return view
     }()
     
     let titleLabel: UILabel = {
         let label = UILabel()
         label.text = "Scrollery"
-        label.font = .systemFont(ofSize: 22, weight: .bold)
+        let serif = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .title2)
+            .withDesign(.serif)?.withSymbolicTraits(.traitBold)
+        label.font = serif.map { UIFont(descriptor: $0, size: 22) } ?? .systemFont(ofSize: 22, weight: .bold)
+        label.textColor = .gold
         label.textAlignment = .center
         return label
     }()
     
     let dividerLine: UIView = {
         let view = UIView()
-        view.backgroundColor = .separator
+        view.backgroundColor = .gold
         return view
     }()
     
@@ -64,7 +67,7 @@ class ViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        view.backgroundColor = .systemGray6
+        view.backgroundColor = .parchment
         
         setupHeader()
         setupCollectionView()
@@ -150,7 +153,7 @@ class ViewController: UIViewController {
         collectionView.delegate = self
         collectionView.register(ImageCell.self, forCellWithReuseIdentifier: "ImageCell")
         collectionView.showsVerticalScrollIndicator = false
-        collectionView.backgroundColor = .systemGray6
+        collectionView.backgroundColor = .parchment
         
         view.addSubview(collectionView)
         collectionView.translatesAutoresizingMaskIntoConstraints = false
@@ -158,7 +161,7 @@ class ViewController: UIViewController {
             collectionView.topAnchor.constraint(equalTo: dividerLine.bottomAnchor),
             collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            collectionView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
     }
     
